@@ -17,6 +17,7 @@ export class LoginPage {
   readonly loginButton: Locator;
   readonly version: Locator;
   readonly errorToast: Locator;
+  readonly emailValidationError: Locator;
 
   constructor(page: Page) {
     this.page = page;
@@ -33,6 +34,8 @@ export class LoginPage {
     this.loginButton = page.getByRole('button', { name: 'LOGIN' });
     this.version = page.getByText(/^Version: \d+\.\d+\.\d+$/);
     this.errorToast = page.locator('.p-toast-message-error');
+    // Inline message under the email field when the address is malformed.
+    this.emailValidationError = page.getByText('Please enter a valid email', { exact: true });
   }
 
   async goto() {
