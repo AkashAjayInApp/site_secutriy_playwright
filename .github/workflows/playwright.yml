@@ -1,0 +1,90 @@
+name: E2E Tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '30 2 * * *'          # nightly 02:30 UTC (08:00 IST): catches regressions deployed without a PR here
+  workflow_dispatch:              # "Run workflow" button in the Actions tab
+    inputs:
+      project:
+        description: 'Browser project to run'
+        type: choice
+        default: all
+        options: [all, chromium, firefox, webkit, mobile-chrome]
+      suite:
+        description: 'Which tests'
+        type: choice
+        default: full
+        options: [full, smoke]
+
+# A new push to the same branch cancels the run still in progress for it.
+concurrency:
+  group: e2e-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  # Repo Settings → Secrets and variables → Actions → Variables → BASE_URL to point at another environment.
+  BASE_URL: ${{ vars.BASE_URL || 'https://qa.d3evfpbpgx7yu4.amplifyapp.com' }}
+
+jobs:
+  typecheck:
+    name: Type check
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+
+  e2e:
+    name: E2E (${{ matrix.project }})
+    needs: typecheck              # don't spend browser minutes on code that doesn't compile
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false            # one browser failing shouldn't hide results from the others
+      matrix:
+        project: ${{ fromJSON((github.event.inputs.project && github.event.inputs.project != 'all') && format('["{0}"]', github.event.inputs.project) || '["chromium","firefox","webkit","mobile-chrome"]') }}
+    env:
+      TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
+      TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+
+      - name: Install browser
+        # mobile-chrome is an emulated Pixel 7, so it runs on chromium
+        run: npx playwright install --with-deps ${{ matrix.project == 'mobile-chrome' && 'chromium' || matrix.project }}
+
+      - name: Run tests
+        run: npx playwright test --project=${{ matrix.project }} ${{ github.event.inputs.suite == 'smoke' && '--grep @smoke' || '' }}
+
+      - name: Upload HTML report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ matrix.project }}
+          path: playwright-report/
+          retention-days: 14
+
+      - name: Upload traces, videos & JUnit
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-results-${{ matrix.project }}
+          path: test-results/
+          retention-days: 14
