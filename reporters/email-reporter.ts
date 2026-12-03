@@ -54,11 +54,17 @@ class EmailReporter implements Reporter {
     const env = process.env.BASE_URL ?? this.config?.projects[0]?.use.baseURL ?? '';
     const runUrl = githubRunUrl();
 
-    const verdict = result.status === 'passed' ? (flaky ? 'PASSED (flaky)' : 'PASSED') : result.status.toUpperCase();
-    const subject = `[E2E] ${result.status === 'passed' ? '✅' : '❌'} ${verdict}: ${passed}/${rows.length - skipped} passed` +
+    const runPassed = result.status === 'passed';
+    let verdict = result.status.toUpperCase();
+    if (runPassed) verdict = flaky ? 'PASSED (flaky)' : 'PASSED';
+    const subject = `[E2E] ${runPassed ? '✅' : '❌'} ${verdict}: ${passed}/${rows.length - skipped} passed` +
       (projects.length ? ` (${projects.join(', ')})` : '');
 
     const problems = rows.filter((r) => r.status === 'failed' || r.status === 'flaky');
+    const problemsHeading = flaky ? 'Failures and flaky tests' : 'Failures';
+    const problemsSection = problems.length
+      ? `<h3 style="margin:16px 0 6px">${problemsHeading}</h3>${table(problems, true)}`
+      : '';
     const html = `
 <div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;color:#222">
   <h2 style="margin:0 0 8px">E2E test results: ${esc(verdict)}</h2>
@@ -70,7 +76,7 @@ class EmailReporter implements Reporter {
     ${kv('Result', `${passed} passed, ${failed} failed, ${flaky} flaky, ${skipped} skipped (${rows.length} total)`)}
     ${runUrl ? kv('CI run', `<a href="${runUrl}">${runUrl}</a>`, true) : ''}
   </table>
-  ${problems.length ? `<h3 style="margin:16px 0 6px">Failures${flaky ? ' and flaky tests' : ''}</h3>${table(problems, true)}` : ''}
+  ${problemsSection}
   <h3 style="margin:16px 0 6px">All tests</h3>
   ${table(rows, false)}
   <p style="color:#666;margin-top:16px">The full HTML report is attached${runUrl ? '; screenshots, videos and traces are in the CI run artifacts' : ''}.</p>
@@ -101,7 +107,8 @@ class EmailReporter implements Reporter {
 function toRow(test: TestCase): Row {
   const last = test.results[test.results.length - 1];
   const outcome = test.outcome();
-  const status = outcome === 'expected' ? 'passed' : outcome === 'unexpected' ? 'failed' : outcome;
+  const STATUS_BY_OUTCOME: Record<string, string> = { expected: 'passed', unexpected: 'failed' };
+  const status = STATUS_BY_OUTCOME[outcome] ?? outcome; // 'flaky' and 'skipped' keep their names
   const error = status === 'failed' || status === 'flaky'
     ? test.results.map((r) => r.error?.message).find(Boolean)
     : undefined;

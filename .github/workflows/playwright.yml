@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts   # no dependency needs install scripts; blocks supply-chain payloads
       - run: npm run typecheck
 
   e2e:
@@ -67,17 +67,17 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts   # no dependency needs install scripts; blocks supply-chain payloads
 
       - name: Install browsers
         # chromium is always needed: the `setup` login project runs on it before any browser project.
         # mobile-chrome is an emulated Pixel 7, so it needs nothing beyond chromium.
-        run: npx playwright install --with-deps chromium ${{ (matrix.project == 'firefox' || matrix.project == 'webkit') && matrix.project || '' }}
+        run: ./node_modules/.bin/playwright install --with-deps chromium ${{ (matrix.project == 'firefox' || matrix.project == 'webkit') && matrix.project || '' }}
 
       - name: Run tests
         env:
           BLOB_REPORT_NAME: ${{ matrix.project }}   # unique blob file per job, so the merge keeps them all
-        run: npx playwright test --project=${{ matrix.project }} ${{ github.event.inputs.suite == 'smoke' && '--grep @smoke' || '' }}
+        run: ./node_modules/.bin/playwright test --project=${{ matrix.project }} ${{ github.event.inputs.suite == 'smoke' && '--grep @smoke' || '' }}
 
       - name: Upload blob report
         if: ${{ !cancelled() }}
@@ -115,7 +115,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts   # no dependency needs install scripts; blocks supply-chain payloads
 
       - name: Download blob reports
         uses: actions/download-artifact@v7
@@ -136,7 +136,7 @@ jobs:
           SMTP_PASS: ${{ secrets.SMTP_PASS }}
           EMAIL_TO: ${{ vars.EMAIL_TO }}
           EMAIL_FROM: ${{ vars.EMAIL_FROM }}
-        run: npx playwright merge-reports --config merge.config.ts ./all-blob-reports
+        run: ./node_modules/.bin/playwright merge-reports --config merge.config.ts ./all-blob-reports
 
       - name: Upload merged HTML report
         uses: actions/upload-artifact@v7
