@@ -76,9 +76,10 @@ test.describe('Login with a real account', () => {
   const password = process.env.TEST_USER_PASSWORD;
   test.skip(!email || !password, 'Set TEST_USER_EMAIL and TEST_USER_PASSWORD to run');
 
-  test('valid credentials leave the login page @smoke', async ({ loginPage, page }) => {
+  test('valid credentials land on the Camera Health dashboard @smoke', async ({ loginPage, cameraHealthPage, page }) => {
     await loginPage.goto();
     await loginPage.loginAs(email!, password!);
-    await expect(page).not.toHaveURL(/\/login$/, { timeout: 20_000 });
+    await expect(page).toHaveURL(/\/camera-health$/, { timeout: 30_000 });
+    await expect(cameraHealthPage.heading).toBeVisible();
   });
 });

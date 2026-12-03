@@ -15,7 +15,9 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: isCI,              // a stray test.only must never silently shrink the CI suite
   retries: isCI ? 2 : 0,         // retry in CI only, so flakiness is visible locally
-  workers: isCI ? 2 : undefined,
+  // Capped on purpose: every worker is a real user session on the shared QA backend,
+  // and its dashboard API slows sharply with concurrency (see CameraHealthPage.ts).
+  workers: isCI ? 2 : 3,
   timeout: 30_000,
   expect: { timeout: 10_000 },   // the app talks to Cognito; give network-backed UI time to settle
 
@@ -31,9 +33,12 @@ export default defineConfig({
   },
 
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'firefox', use: { ...devices['Desktop Firefox'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
-    { name: 'mobile-chrome', use: { ...devices['Pixel 7'] } },
+    // Logs in once and saves the session; every browser project waits for it.
+    { name: 'setup', testMatch: /auth\.setup\.ts/ },
+
+    { name: 'chromium', use: { ...devices['Desktop Chrome'] }, dependencies: ['setup'] },
+    { name: 'firefox', use: { ...devices['Desktop Firefox'] }, dependencies: ['setup'] },
+    { name: 'webkit', use: { ...devices['Desktop Safari'] }, dependencies: ['setup'] },
+    { name: 'mobile-chrome', use: { ...devices['Pixel 7'] }, dependencies: ['setup'] },
   ],
 });

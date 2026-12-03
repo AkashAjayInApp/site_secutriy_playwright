@@ -11,11 +11,14 @@ Default target: https://qa.d3evfpbpgx7yu4.amplifyapp.com
 ├── .github/workflows/playwright.yml   CI pipeline
 ├── fixtures/test.ts                   custom `test` that injects page objects
 ├── pages/                             Page Objects (selectors + actions per page)
+│   ├── AppShell.ts                    header nav + user menu (all logged-in pages)
+│   ├── CameraHealthPage.ts
 │   ├── LoginPage.ts
 │   └── ResetPasswordPage.ts
-├── tests/auth/                        test specs, grouped by feature
-│   ├── login.spec.ts
-│   └── reset-password.spec.ts
+├── tests/
+│   ├── auth.setup.ts                  logs in once, saves the session
+│   ├── auth/                          public pages: login, reset password
+│   └── app/                           logged-in pages: dashboard, navigation, logout
 ├── playwright.config.ts               browsers, retries, reporters, baseURL
 └── .env.example                       template for local settings
 ```
@@ -47,6 +50,21 @@ npm run codegen                 # record clicks → generated test code
 | `TEST_USER_PASSWORD` | `.env` / repo **Secret** | Its password (optional) |
 
 Tests that need a real account are **skipped** when the credentials are not set.
+
+## How login works in tests
+
+The `setup` project (`tests/auth.setup.ts`) logs in through the UI **once** per run and saves the session (Cognito tokens) to `playwright/.auth/user.json` (git-ignored). Every browser project depends on it, and specs in `tests/app/` start already logged in through `test.use({ storageState: AUTH_FILE })`.
+
+The logout test is the exception: it logs in on its own, because signing out can revoke tokens and would break the shared session for tests running in parallel.
+
+## Known performance behaviour (QA, measured 2026-12-03)
+
+| Cold load of /camera-health | 1 user | 6 concurrent users |
+|---|---|---|
+| Page shell ready | ~4 s | ~4 s |
+| Alert cards (Critical / Offline / Battery / Poles Down / Online) | ~9 s | **~26 s** |
+
+The alert-card API slows down sharply as concurrent users increase. The suite therefore caps concurrency (3 workers locally; in CI, 2 workers × at most 2 browser jobs) and keeps the timeouts in `pages/CameraHealthPage.ts`. If those timeouts ever need raising, report it as a performance bug.
 
 ## CI pipeline (GitHub Actions)
 
