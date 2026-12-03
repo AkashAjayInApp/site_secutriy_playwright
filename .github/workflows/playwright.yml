@@ -43,7 +43,7 @@ jobs:
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts   # no dependency needs install scripts; blocks supply-chain payloads
       - run: npm run typecheck
 
   e2e:
@@ -59,21 +59,33 @@ jobs:
     env:
       TEST_USER_EMAIL: ${{ secrets.TEST_USER_EMAIL }}
       TEST_USER_PASSWORD: ${{ secrets.TEST_USER_PASSWORD }}
+      CLIENT_ADMIN_EMAIL: ${{ secrets.CLIENT_ADMIN_EMAIL }}
+      CLIENT_ADMIN_PASSWORD: ${{ secrets.CLIENT_ADMIN_PASSWORD }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
-      - run: npm ci
+      - run: npm ci --ignore-scripts   # no dependency needs install scripts; blocks supply-chain payloads
 
       - name: Install browsers
         # chromium is always needed: the `setup` login project runs on it before any browser project.
         # mobile-chrome is an emulated Pixel 7, so it needs nothing beyond chromium.
-        run: npx playwright install --with-deps chromium ${{ (matrix.project == 'firefox' || matrix.project == 'webkit') && matrix.project || '' }}
+        run: ./node_modules/.bin/playwright install --with-deps chromium ${{ (matrix.project == 'firefox' || matrix.project == 'webkit') && matrix.project || '' }}
 
       - name: Run tests
-        run: npx playwright test --project=${{ matrix.project }} ${{ github.event.inputs.suite == 'smoke' && '--grep @smoke' || '' }}
+        env:
+          BLOB_REPORT_NAME: ${{ matrix.project }}   # unique blob file per job, so the merge keeps them all
+        run: ./node_modules/.bin/playwright test --project=${{ matrix.project }} ${{ github.event.inputs.suite == 'smoke' && '--grep @smoke' || '' }}
+
+      - name: Upload blob report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: blob-report-${{ matrix.project }}
+          path: blob-report/
+          retention-days: 1
 
       - name: Upload HTML report
         if: ${{ !cancelled() }}
@@ -89,4 +101,46 @@ jobs:
         with:
           name: test-results-${{ matrix.project }}
           path: test-results/
+          retention-days: 14
+
+  report:
+    name: Report & email
+    needs: e2e
+    if: ${{ !cancelled() }}       # send results whether the tests passed or failed
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --ignore-scripts   # no dependency needs install scripts; blocks supply-chain payloads
+
+      - name: Download blob reports
+        uses: actions/download-artifact@v7
+        with:
+          pattern: blob-report-*
+          path: all-blob-reports
+          merge-multiple: true
+
+      - name: Merge reports and email results
+        # Repo Settings → Secrets and variables → Actions:
+        #   Secrets:   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASS
+        #   Variables: EMAIL_TO (comma-separated), EMAIL_FROM (optional)
+        # With SMTP_HOST or EMAIL_TO unset, the report is still merged and no email is sent.
+        env:
+          SMTP_HOST: ${{ secrets.SMTP_HOST }}
+          SMTP_PORT: ${{ secrets.SMTP_PORT }}
+          SMTP_USER: ${{ secrets.SMTP_USER }}
+          SMTP_PASS: ${{ secrets.SMTP_PASS }}
+          EMAIL_TO: ${{ vars.EMAIL_TO }}
+          EMAIL_FROM: ${{ vars.EMAIL_FROM }}
+        run: ./node_modules/.bin/playwright merge-reports --config merge.config.ts ./all-blob-reports
+
+      - name: Upload merged HTML report
+        uses: actions/upload-artifact@v7
+        with:
+          name: playwright-report-merged
+          path: playwright-report/
           retention-days: 14

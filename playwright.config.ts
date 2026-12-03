@@ -21,9 +21,19 @@ export default defineConfig({
   timeout: 30_000,
   expect: { timeout: 10_000 },   // the app talks to Cognito; give network-backed UI time to settle
 
+  // CI: each browser job also writes a blob report; the workflow's final job merges them
+  // into one HTML report and sends ONE results email (see merge.config.ts).
+  // Locally: the email reporter (listed after html, so the report exists to attach)
+  // sends results when SMTP_HOST and EMAIL_TO are set in .env.
   reporter: isCI
-    ? [['list'], ['html', { open: 'never' }], ['junit', { outputFile: 'test-results/junit.xml' }], ['github']]
-    : [['list'], ['html', { open: 'on-failure' }]],
+    ? [
+        ['list'],
+        ['html', { open: 'never' }],
+        ['junit', { outputFile: 'test-results/junit.xml' }],
+        ['github'],
+        ['blob', { fileName: `report-${process.env.BLOB_REPORT_NAME ?? 'run'}.zip` }],
+      ]
+    : [['list'], ['html', { open: 'on-failure' }], ['./reporters/email-reporter.ts']],
 
   use: {
     baseURL: BASE_URL,

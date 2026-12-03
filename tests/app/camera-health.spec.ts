@@ -47,7 +47,12 @@ test.describe('Camera Health dashboard', () => {
 
     // Every visible row says offline, and there's at least one row.
     // The DOM text is lowercase "offline" (CSS capitalises it), hence ignoreCase.
-    await expect(cameraHealthPage.tableRows.first()).toContainText('offline', { ignoreCase: true });
+    // The filtered table can take >10s on QA (rows show loading placeholders until then),
+    // so the first check gets the same long wait as the rest of the dashboard.
+    await expect(cameraHealthPage.tableRows.first()).toContainText('offline', {
+      ignoreCase: true,
+      timeout: APP_READY_TIMEOUT,
+    });
     await expect(cameraHealthPage.tableRows.filter({ hasNotText: /offline/i })).toHaveCount(0);
   });
 
